@@ -3,7 +3,7 @@ import json
 import re
 
 
-df = pd.read_csv("haas.csv", header=None, names=["Index", "Timestamp", "RawData"])
+df = pd.read_csv("haas_3_25.csv", header=None, names=["Index", "Timestamp", "RawData"])
 
 
 def fix_and_parse_json(raw):
@@ -44,7 +44,7 @@ expanded_df = pd.json_normalize(parsed_data)
 final_df = pd.concat([df[["Index", "Timestamp"]], expanded_df], axis=1)
 
 
-final_df.to_csv("expanded_data.csv", index=False)
+final_df.to_csv("3_25_expanded.csv", index=False)
 
 
 print("Successfully expanded data:")
