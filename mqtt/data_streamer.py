@@ -2,6 +2,7 @@ import paho.mqtt.client as mqtt
 import argparse
 from time import sleep
 import pandas as pd
+import json
 
 # Macros for QOS
 QOS = 2
@@ -25,7 +26,6 @@ def on_disconnect(client, suerdata, flags, reason_code, properties):
 def on_message(client, userdata, msg):
     pass
 
-
 try:
     # Parse args
     parser = argparse.ArgumentParser(description="Data Streamer from CSV file")
@@ -48,17 +48,13 @@ try:
     # Start the MQTT Client
     client.loop_start()
 
-    machine_data = pd.read_csv(args.csv_file)
-
-    # While there is still data in machine_data
-    while (True):
-        # Read line by line and create a json object of timestamp and json data reading
-        
-        json_data = ""
+    machine_df = pd.read_csv(args.csv_file, header=None, names=["Index", "Timestamp", "RawData"])
     
-        # Publish this new json object onto DATA_TOPIC
-        client.publish(DATA_TOPIC, json_data, qos=QOS, retain=RETAIN)
-
+    # converts row to json array and adds to datastream
+    for row in machine_df.itertuples():
+        json_array = [row.Index, row.Timestamp, row.RawData]
+        json_string = json.dumps(json_array)
+        client.publish(DATA_TOPIC, json_string, qos=QOS, retain=RETAIN)
         sleep(1)
 
 
