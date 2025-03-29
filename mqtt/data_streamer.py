@@ -6,7 +6,7 @@ import json
 
 # Macros for QOS
 QOS = 2
-RETAIN = True
+RETAIN = False
 CLIENT_ID = "DataStreamer"
 CLEAN_SESSION = False
 
@@ -26,6 +26,7 @@ def on_disconnect(client, suerdata, flags, reason_code, properties):
 def on_message(client, userdata, msg):
     pass
 
+
 try:
     # Parse args
     parser = argparse.ArgumentParser(description="Data Streamer from CSV file")
@@ -43,7 +44,7 @@ try:
     client.on_disconnect = on_disconnect
     client.on_message = on_message
     client.will_set("Status/DataStreamer/", "offline", qos=QOS, retain=RETAIN)
-    client.connect(args.broker_ip, keepalive=10)
+    client.connect(args.broker_ip)
     
     # Start the MQTT Client
     client.loop_start()
@@ -52,8 +53,8 @@ try:
     
     # converts row to json array and adds to datastream
     for row in machine_df.itertuples():
-        json_array = [row.Index, row.Timestamp, row.RawData]
-        json_string = json.dumps(json_array)
+        json_row = {"Timestamp": row.Timestamp, "RawData": row.RawData}
+        json_string = json.dumps(json_row)
         client.publish(DATA_TOPIC, json_string, qos=QOS, retain=RETAIN)
         sleep(1)
 
