@@ -4,7 +4,6 @@ import pandas as pd
 import json
 import re
 import threading
-import copy
 
 # Macros for QOS
 QOS = 2
@@ -21,6 +20,8 @@ MQTT_FIELDS = ["Timestamp", "RawData"]
 # Cache
 MAX_CACHE = 10
 cached_messages = []
+
+df = pd.DataFrame(columns=MQTT_FIELDS)
 
 
 def fix_and_parse_json(raw):
@@ -49,9 +50,13 @@ def fix_and_parse_json(raw):
 
 
 def parse_message(json_message):
-    timestamp = json_message['Timestamp']
+    global df
+    timestamp = json_message[MQTT_FIELDS[0]]
     data = json_message[MQTT_FIELDS[1]]
     print(timestamp + ": " + data)
+    temp_df = pd.DataFrame({MQTT_FIELDS[0]: [timestamp], MQTT_FIELDS[1]: data})
+    expanded_temp_df = pd.json_normalize(temp_df)  # Check this works
+    pd.concat([df, expanded_temp_df], ignore_index=True)
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -65,7 +70,7 @@ def on_disconnect(client, suerdata, flags, reason_code, properties):
 
 def on_message(client, userdata, msg):
     global cached_messages
-    
+
     if msg.topic == DATA_TOPIC:
         # print(msg.payload)
         message = msg.payload.decode()
@@ -97,7 +102,7 @@ try:
     client.on_message = on_message
     client.will_set("Status/DataReceiver/", "offline", qos=QOS, retain=RETAIN)
     client.connect(args.broker_ip)
-    
+
     # Start the MQTT Client
     client.loop_forever()
 
