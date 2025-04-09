@@ -17,6 +17,8 @@ DATA_TOPIC = "Data/" + CLIENT_ID + "/"
 CSV_HEADERS = ['timestamp', 'temperature', 'vibration', 'pressure', 
                'motor_current', 'power', 'failure']
 
+MESSAGE_DELAY = 1
+
 
 def on_connect(client, userdata, flags, reason_code, properties):
     client.publish(STATUS_TOPIC, "online", qos=QOS, retain=RETAIN)
@@ -66,7 +68,7 @@ try:
         }
         json_string = json.dumps(json_row)
         client.publish(DATA_TOPIC, json_string, qos=QOS, retain=RETAIN)
-        sleep(1)
+        sleep(MESSAGE_DELAY)
 
 
 except KeyboardInterrupt:

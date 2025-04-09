@@ -2,9 +2,7 @@ import paho.mqtt.client as mqtt
 import argparse
 import pandas as pd
 import json
-import re
 import threading
-import copy
 
 # Macros for QOS
 QOS = 2
@@ -18,31 +16,6 @@ DATA_TOPIC = "Data/DataStreamer/"
 
 CSV_HEADERS = ['timestamp', 'temperature', 'vibration', 'pressure',
                'motor_current', 'power', 'failure']
-
-
-# def fix_and_parse_json(raw):
-#     try:
-#         raw = str(raw)
-
-#         # Remove outermost quotes if present
-#         if raw.startswith('"') and raw.endswith('"'):
-#             raw = raw[1:-1]
-
-#         # Replace "" with " (double-double quote to single)
-#         raw = raw.replace('""', '"')
-#         raw = re.sub(r'\\"([^"]+)\\"(?=\s*:)', r'"\1"', raw)
-#         raw = re.sub(r'"{1,2}([^":]+)"{1,2}(?=\s*:)', r'"\1"', raw)
-
-#         # Try parsing
-#         return json.loads(raw)
-
-#     except json.JSONDecodeError as e:
-#         print("JSON error:", e)
-#         print("Offending raw data:", raw[:300])
-#         return {}
-#     except Exception as e:
-#         print("Unexpected error:", e)
-#         return {}
 
 
 def parse_message(json_message):
@@ -61,16 +34,13 @@ def on_disconnect(client, suerdata, flags, reason_code, properties):
 
 def on_message(client, userdata, msg):
     if msg.topic == DATA_TOPIC:
-        # print(msg.payload)
         message = msg.payload.decode()
-        # print(message)
         try:
             json_message = json.loads(message)
             thread = threading.Thread(target=parse_message, args=(json_message,))
             thread.start()
 
         except Exception:
-            # print(data)
             pass
 
 
