@@ -14,6 +14,9 @@ CLEAN_SESSION = False
 STATUS_TOPIC = "Data/" + CLIENT_ID + "/"
 DATA_TOPIC = "Data/" + CLIENT_ID + "/"
 
+CSV_HEADERS = ['timestamp', 'temperature', 'vibration', 'pressure', 
+               'motor_current', 'power', 'failure']
+
 
 def on_connect(client, userdata, flags, reason_code, properties):
     client.publish(STATUS_TOPIC, "online", qos=QOS, retain=RETAIN)
@@ -49,20 +52,17 @@ try:
     # Start the MQTT Client
     client.loop_start()
 
-    csv_headers = ['timestamp', 'temperature', 'vibration', 'pressure', 
-                   'motor_current', 'power', 'failure']
-
-    machine_df = pd.read_csv(args.csv_file, header=None, names=csv_headers)
+    machine_df = pd.read_csv(args.csv_file, header=None, names=CSV_HEADERS)
 
     # converts row to json array and adds to datastream
     for row in machine_df.itertuples():
         json_row = {
-            'timestamp': row.timestamp,
-            'temperature': row.temperature,
-            'vibration': row.vibration,
-            'motor_current': row.motor_current,
-            'power': row.power,
-            'failure': row.failure
+            'timestamp': [row.timestamp],
+            'temperature': [row.temperature],
+            'vibration': [row.vibration],
+            'motor_current': [row.motor_current],
+            'power': [row.power],
+            'failure': [row.failure]
         }
         json_string = json.dumps(json_row)
         client.publish(DATA_TOPIC, json_string, qos=QOS, retain=RETAIN)
