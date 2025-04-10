@@ -14,6 +14,11 @@ CLEAN_SESSION = False
 STATUS_TOPIC = "Data/" + CLIENT_ID + "/"
 DATA_TOPIC = "Data/" + CLIENT_ID + "/"
 
+CSV_HEADERS = ['timestamp', 'temperature', 'vibration', 'pressure', 
+               'motor_current', 'power', 'failure']
+
+MESSAGE_DELAY = 1
+
 
 def on_connect(client, userdata, flags, reason_code, properties):
     client.publish(STATUS_TOPIC, "online", qos=QOS, retain=RETAIN)
@@ -45,18 +50,25 @@ try:
     client.on_message = on_message
     client.will_set("Status/DataStreamer/", "offline", qos=QOS, retain=RETAIN)
     client.connect(args.broker_ip)
-    
+
     # Start the MQTT Client
     client.loop_start()
 
-    machine_df = pd.read_csv(args.csv_file, header=None, names=["Index", "Timestamp", "RawData"])
-    
+    machine_df = pd.read_csv(args.csv_file, header=None, names=CSV_HEADERS)
+
     # converts row to json array and adds to datastream
     for row in machine_df.itertuples():
-        json_row = {"Timestamp": row.Timestamp, "RawData": row.RawData}
+        json_row = {
+            'timestamp': [row.timestamp],
+            'temperature': [row.temperature],
+            'vibration': [row.vibration],
+            'motor_current': [row.motor_current],
+            'power': [row.power],
+            'failure': [row.failure]
+        }
         json_string = json.dumps(json_row)
         client.publish(DATA_TOPIC, json_string, qos=QOS, retain=RETAIN)
-        sleep(1)
+        sleep(MESSAGE_DELAY)
 
 
 except KeyboardInterrupt:

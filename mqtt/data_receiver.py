@@ -2,9 +2,7 @@ import paho.mqtt.client as mqtt
 import argparse
 import pandas as pd
 import json
-import re
 import threading
-import copy
 
 # Macros for QOS
 QOS = 2
@@ -16,42 +14,13 @@ CLEAN_SESSION = False
 STATUS_TOPIC = "Data/" + CLIENT_ID + "/"
 DATA_TOPIC = "Data/DataStreamer/"
 
-MQTT_FIELDS = ["Timestamp", "RawData"]
-
-# Cache
-MAX_CACHE = 10
-cached_messages = []
-
-
-def fix_and_parse_json(raw):
-    try:
-        raw = str(raw)
-
-        # Remove outermost quotes if present
-        if raw.startswith('"') and raw.endswith('"'):
-            raw = raw[1:-1]
-
-        # Replace "" with " (double-double quote to single)
-        raw = raw.replace('""', '"')
-        raw = re.sub(r'\\"([^"]+)\\"(?=\s*:)', r'"\1"', raw)
-        raw = re.sub(r'"{1,2}([^":]+)"{1,2}(?=\s*:)', r'"\1"', raw)
-
-        # Try parsing
-        return json.loads(raw)
-
-    except json.JSONDecodeError as e:
-        print("JSON error:", e)
-        print("Offending raw data:", raw[:300])
-        return {}
-    except Exception as e:
-        print("Unexpected error:", e)
-        return {}
+CSV_HEADERS = ['timestamp', 'temperature', 'vibration', 'pressure',
+               'motor_current', 'power', 'failure']
 
 
 def parse_message(json_message):
-    timestamp = json_message['Timestamp']
-    data = json_message[MQTT_FIELDS[1]]
-    print(timestamp + ": " + data)
+    row = pd.DataFrame(json_message)
+    print(row)
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -64,19 +33,14 @@ def on_disconnect(client, suerdata, flags, reason_code, properties):
 
 
 def on_message(client, userdata, msg):
-    global cached_messages
-    
     if msg.topic == DATA_TOPIC:
-        # print(msg.payload)
         message = msg.payload.decode()
-        # print(message)
         try:
             json_message = json.loads(message)
             thread = threading.Thread(target=parse_message, args=(json_message,))
             thread.start()
 
         except Exception:
-            # print(data)
             pass
 
 
@@ -97,7 +61,7 @@ try:
     client.on_message = on_message
     client.will_set("Status/DataReceiver/", "offline", qos=QOS, retain=RETAIN)
     client.connect(args.broker_ip)
-    
+
     # Start the MQTT Client
     client.loop_forever()
 
