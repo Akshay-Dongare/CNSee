@@ -347,7 +347,7 @@ def update_dashboard():
         while not data_queue.empty():
             d = data_queue.get()
             new = pd.DataFrame([{
-                'timestamp': datetime.now(),
+                'timestamp': pd.to_datetime(d['timestamp']),  # Convert the timestamp from the data
                 'temperature': d['temperature'],
                 'vibration': d['vibration'],
                 'pressure': d['pressure'],
@@ -361,12 +361,13 @@ def update_dashboard():
         if not data_updated:
             return
 
-        # Implement sliding window
-        current_time = datetime.now()
-        window_start = current_time - timedelta(minutes=WINDOW_SIZE)
-        st.session_state.data = st.session_state.data[
-            st.session_state.data['timestamp'] >= window_start
-        ].copy()
+        # Implement sliding window using the latest timestamp from data
+        if not st.session_state.data.empty:
+            latest_timestamp = st.session_state.data['timestamp'].max()
+            window_start = latest_timestamp - pd.Timedelta(minutes=WINDOW_SIZE)
+            st.session_state.data = st.session_state.data[
+                st.session_state.data['timestamp'] >= window_start
+            ].copy()
 
         df = st.session_state.data
 
