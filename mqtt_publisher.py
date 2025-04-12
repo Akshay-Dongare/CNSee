@@ -2,67 +2,56 @@ import paho.mqtt.client as mqtt
 import json
 import time
 import random
-import pandas as pd
+import os
+from datetime import datetime
 
 # MQTT Configuration
-MQTT_BROKER = "localhost"
-MQTT_PORT = 1883
-MQTT_TOPIC = "machine/data"
-VOLTAGE = 220  # Assumed constant voltage for power calculation
+MQTT_BROKER = os.getenv('MQTT_BROKER', 'localhost')
+MQTT_PORT = int(os.getenv('MQTT_PORT', '1883'))
+MQTT_TOPIC = os.getenv('MQTT_TOPIC', 'machine/data')
+MQTT_USERNAME = os.getenv('MQTT_USERNAME', '')
+MQTT_PASSWORD = os.getenv('MQTT_PASSWORD', '')
 
-# Load the dataset to get value ranges
-df = pd.read_csv('Predictive_Maintenance_v2.csv')
+def on_connect(client, userdata, flags, rc):
+    print(f"Connected with result code {rc}")
 
-# Convert timestamp column to datetime if it's not already
-df['timestamp'] = pd.to_datetime(df['timestamp'])
+def generate_machine_data():
+    """Generate simulated machine data"""
+    return {
+        'timestamp': datetime.now().isoformat(),
+        'temperature': round(random.uniform(50, 90), 2),
+        'vibration': round(random.uniform(0.1, 1.0), 2),
+        'pressure': round(random.uniform(1.0, 5.0), 2),
+        'motor_current': round(random.uniform(2.0, 10.0), 2),
+        'power': round(random.uniform(100, 500), 2),
+        'failure': random.choice([0, 1])
+    }
 
-# Get data ranges
-temp_min, temp_max = df['temperature'].min(), df['temperature'].max()
-vibration_min, vibration_max = df['vibration'].min(), df['vibration'].max()
-pressure_min, pressure_max = df['pressure'].min(), df['pressure'].max()
-current_min, current_max = df['motor_current'].min(), df['motor_current'].max()
-
-# Initialize MQTT Client with protocol version 5
-client = mqtt.Client(protocol=mqtt.MQTTv5)
-
-try:
-    print("Connecting to MQTT broker...")
-    client.connect(MQTT_BROKER, MQTT_PORT, 60)
-    client.loop_start()
-    print("Connected successfully!")
-
-    # Get initial values from the first row of the dataset
-    current_row = 0
-    total_rows = len(df)
-
-    print("Starting to publish data...")
-    while True:
-        # Get the current row's data
-        row = df.iloc[current_row]
+def main():
+    client = mqtt.Client()
+    
+    if MQTT_USERNAME and MQTT_PASSWORD:
+        client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
+    
+    client.on_connect = on_connect
+    
+    try:
+        client.connect(MQTT_BROKER, MQTT_PORT, 60)
+        client.loop_start()
         
-        message = {
-            'timestamp': row['timestamp'].isoformat(),
-            'temperature': row['temperature'],
-            'vibration': row['vibration'],
-            'pressure': row['pressure'],
-            'motor_current': row['motor_current'],
-            'power': row['motor_current'] * VOLTAGE,
-            'failure': row['failure']
-        }
-
-        print(f"Publishing: {message}")
-        client.publish(MQTT_TOPIC, json.dumps(message))
+        print(f"Publisher connected to {MQTT_BROKER}:{MQTT_PORT}")
         
-        # Move to next row, wrap around if at the end
-        current_row = (current_row + 1) % total_rows
-        time.sleep(1)
+        while True:
+            data = generate_machine_data()
+            client.publish(MQTT_TOPIC, json.dumps(data))
+            print(f"Published: {data}")
+            time.sleep(5)  # Publish every 5 seconds
+            
+    except Exception as e:
+        print(f"Error: {e}")
+    finally:
+        client.loop_stop()
+        client.disconnect()
 
-except KeyboardInterrupt:
-    print("\nStopping publisher...")
-    client.loop_stop()
-    client.disconnect()
-    print("Publisher stopped.")
-except Exception as e:
-    print(f"Error: {e}")
-    client.loop_stop()
-    client.disconnect()
+if __name__ == "__main__":
+    main()

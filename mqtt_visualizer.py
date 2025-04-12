@@ -9,11 +9,14 @@ from datetime import datetime, timedelta
 import time
 import numpy as np
 import joblib
+import os
 
-# Config
-MQTT_BROKER = "localhost"
-MQTT_PORT = 1883
-MQTT_TOPIC = "machine/data"
+# Config - Using environment variables for deployment
+MQTT_BROKER = os.getenv('MQTT_BROKER', 'localhost')
+MQTT_PORT = int(os.getenv('MQTT_PORT', '1883'))
+MQTT_TOPIC = os.getenv('MQTT_TOPIC', 'machine/data')
+MQTT_USERNAME = os.getenv('MQTT_USERNAME', '')
+MQTT_PASSWORD = os.getenv('MQTT_PASSWORD', '')
 VOLTAGE = 220
 WINDOW_SIZE = 60  # 60 minutes
 SLIDE_STEP = 5    # 5 minutes
@@ -103,6 +106,8 @@ client.on_message = on_message
 
 def start_mqtt_client():
     try:
+        if MQTT_USERNAME and MQTT_PASSWORD:
+            client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
         client.connect(MQTT_BROKER, MQTT_PORT, 60)
         client.loop_forever()
     except Exception as e:
