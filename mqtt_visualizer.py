@@ -8,6 +8,7 @@ import threading
 from datetime import datetime, timedelta
 import time
 import numpy as np
+import joblib
 
 # Config
 MQTT_BROKER = "localhost"
@@ -23,6 +24,17 @@ TEMP_THRESHOLDS = {
     "warning": 80, # Below this is warning (yellow)
     # Above warning is danger (red)
 }
+
+# Load the trained model
+@st.cache_resource
+def load_model():
+    try:
+        model = joblib.load('random_forest_model.joblib')
+        print("Model loaded successfully!")
+        return model
+    except Exception as e:
+        print(f"Error loading model: {e}")
+        return None
 
 # Page config
 st.set_page_config(
@@ -55,6 +67,17 @@ st.markdown("""
             display: flex;
             align-items: center;
             gap: 0.5rem;
+        }
+        .failure-warning {
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin: 1rem 0;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { background-color: rgba(255, 0, 0, 0.1); }
+            50% { background-color: rgba(255, 0, 0, 0.3); }
+            100% { background-color: rgba(255, 0, 0, 0.1); }
         }
     </style>
 """, unsafe_allow_html=True)
@@ -91,6 +114,7 @@ threading.Thread(target=start_mqtt_client, daemon=True).start()
 if 'data' not in st.session_state:
     st.session_state.data = pd.DataFrame(columns=['timestamp', 'temperature', 'vibration', 'pressure', 'motor_current', 'power', 'failure'])
     st.session_state.last_slide = datetime.now()
+    st.session_state.model = load_model()
 
 # Layout
 st.title("Machine Monitoring Dashboard")
@@ -98,6 +122,9 @@ st.title("Machine Monitoring Dashboard")
 # Create 2x2 grid layout
 row1_col1, row1_col2 = st.columns(2)
 row2_col1, row2_col2 = st.columns(2)
+
+# Add failure prediction section
+failure_section = st.container()
 
 def create_temperature_bar(value, min_val, max_val, num_segments=12):
     # Normalize the value
@@ -292,6 +319,26 @@ if 'placeholder' not in st.session_state:
         with st.session_state['temp_container']:
             st.session_state['temp_gauge'] = st.empty()
             st.session_state['metrics'] = st.empty()
+    with failure_section:
+        st.session_state['failure_warning'] = st.empty()
+
+def predict_failure(data):
+    """Make failure prediction using the loaded model"""
+    if st.session_state.model is None:
+        return None, None
+    
+    # Prepare data for prediction
+    features = ['temperature', 'vibration', 'pressure', 'power']
+    X = data[features].iloc[-1:].copy()  # Get latest readings
+    
+    try:
+        # Make prediction
+        prediction = st.session_state.model.predict(X)
+        probability = st.session_state.model.predict_proba(X)[0, 1]  # Probability of failure
+        return prediction[0], probability
+    except Exception as e:
+        print(f"Error making prediction: {e}")
+        return None, None
 
 def update_dashboard():
     try:
@@ -324,6 +371,34 @@ def update_dashboard():
         df = st.session_state.data
 
         if not df.empty:
+            # Make failure prediction
+            prediction, probability = predict_failure(df)
+            
+            # Update failure warning
+            if prediction is not None:
+                with st.session_state['failure_warning']:
+                    if prediction == 1:
+                        st.markdown(
+                            f"""
+                            <div class="failure-warning">
+                                <h3 style="color: red;">⚠️ High Risk of Failure Detected!</h3>
+                                <p>Failure probability: {probability*100:.1f}%</p>
+                                <p>Recommended action: Schedule immediate maintenance check</p>
+                            </div>
+                            """,
+                            unsafe_allow_html=True
+                        )
+                    else:
+                        st.markdown(
+                            f"""
+                            <div style="padding: 1rem; border-radius: 0.5rem; background-color: rgba(0, 255, 0, 0.1);">
+                                <h3 style="color: green;">✅ System Operating Normally</h3>
+                                <p>Failure probability: {probability*100:.1f}%</p>
+                            </div>
+                            """,
+                            unsafe_allow_html=True
+                        )
+            
             # Update temperature bar first for faster response
             current_temp = df['temperature'].iloc[-1]
             with st.session_state['temp_container']:
@@ -354,7 +429,7 @@ def update_dashboard():
             
             # Calculate metrics
             energy_consumption = (df['power'] * (1/3600)).sum()  # Convert to Wh
-            failure_probability = df['failure'].mean() * 100
+            failure_probability = probability * 100 if probability is not None else df['failure'].mean() * 100
             
             # Update metrics with emojis
             with st.session_state['temp_container']:
