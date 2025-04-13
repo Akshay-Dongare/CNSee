@@ -5,11 +5,12 @@ import paho.mqtt.client as mqtt
 import json
 import queue
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
+from streamlit_autorefresh import st_autorefresh
 import time
-import numpy as np
 import joblib
 import os
+import ssl
 
 # Config - Using environment variables for deployment
 MQTT_BROKER = os.getenv('MQTT_BROKER', 'localhost')
@@ -101,6 +102,8 @@ def on_message(client, userdata, msg):
         print(f"Error processing message: {e}")
 
 client = mqtt.Client(protocol=mqtt.MQTTv5)
+# Enable TLS/SSL
+client.tls_set(cert_reqs=ssl.CERT_REQUIRED, tls_version=ssl.PROTOCOL_TLS)
 client.on_connect = on_connect
 client.on_message = on_message
 
@@ -333,7 +336,7 @@ def predict_failure(data):
         return None, None
     
     # Prepare data for prediction
-    features = ['temperature', 'vibration', 'pressure', 'power']
+    features = ['temperature', 'vibration', 'pressure', 'motor_current']
     X = data[features].iloc[-1:].copy()  # Get latest readings
     
     try:
@@ -452,5 +455,5 @@ def update_dashboard():
 # Main loop
 if __name__ == "__main__":
     while True:
-        update_dashboard()
-        time.sleep(0.1)  # Update 10 times per second for smoother animation
+            update_dashboard()
+            time.sleep(0.1)  # Update 10 times per second for smoother animation 
