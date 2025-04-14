@@ -419,8 +419,8 @@ def update_dashboard():
                 }
                 new_entry = pd.DataFrame([new_failure])
                 st.session_state.failure_log = pd.concat([st.session_state.failure_log, new_entry], ignore_index=True)
-                # Keep only the last 6
-                st.session_state.failure_log = st.session_state.failure_log.tail(6)
+                # Keep only the last 5
+                st.session_state.failure_log = st.session_state.failure_log.tail(5)
 
             # Build HTML for the recent failure log
             if st.session_state.failure_log.empty:
@@ -458,7 +458,7 @@ def update_dashboard():
             #   RIGHT COLUMN (50% width) => the Failure Log
             box_layout = f"""
             <div style="display: flex; gap: 1rem; align-items: stretch; margin-top: 1rem;">
-            
+
             <!-- LEFT COLUMN -->
             <div style="width: 50%; display: flex; flex-direction: column; gap: 1rem;">
                 <!-- Top row: Failure Risk + Total Energy -->
@@ -493,19 +493,28 @@ def update_dashboard():
                 <strong style="color: {status_color};">{status_text}</strong>
                 </div>
             </div>
-            
+
             <!-- RIGHT COLUMN: Failure Log -->
             <div style="
                 width: 50%; 
                 border: 1px solid #EEE; 
                 border-radius: 8px; 
-                padding: 10px;">
-                <strong>Recent Failure Log</strong>
-                {log_html}
+                padding: 10px;
+                text-align: center;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: flex-start;
+            ">
+                <strong style="font-size: 1.1em; font-weight: bold; margin-bottom: 0.5em; display: block;">
+                    📝 Recent Failure Log
+                </strong>
+                <div style="width: 100%; text-align: left;">
+                    {log_html}
+                </div>
             </div>
             </div>
             """
-
             # Finally, display the HTML in the metrics container
             with st.session_state['metrics'].container():
                 st.markdown(box_layout, unsafe_allow_html=True)
