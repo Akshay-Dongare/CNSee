@@ -404,8 +404,8 @@ def update_dashboard():
                 }
                 new_entry = pd.DataFrame([new_failure])
                 st.session_state.failure_log = pd.concat([st.session_state.failure_log, new_entry], ignore_index=True)
-                # Keep only the last 6
-                st.session_state.failure_log = st.session_state.failure_log.tail(6)
+                # Keep only the last 5
+                st.session_state.failure_log = st.session_state.failure_log.tail(5)
 
             # Build HTML for the recent failure log
             if st.session_state.failure_log.empty:
@@ -484,9 +484,19 @@ def update_dashboard():
                 width: 50%; 
                 border: 1px solid #EEE; 
                 border-radius: 8px; 
-                padding: 10px;">
-                <strong>Recent Failure Log</strong>
-                {log_html}
+                padding: 10px;
+                text-align: center;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: flex-start;
+            ">
+                <strong style="font-size: 1.1em; font-weight: bold; margin-bottom: 0.5em; display: block;">
+                    📝 Recent Failure Log
+                </strong>
+                <div style="width: 100%; text-align: left;">
+                    {log_html}
+                </div>
             </div>
             </div>
             """
