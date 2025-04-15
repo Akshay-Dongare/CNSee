@@ -50,7 +50,7 @@ def load_model():
 
 # Page config
 st.set_page_config(
-    page_title="Machine Monitoring Dashboard",
+    page_title="CNC Milling Machine Monitoring Dashboard",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -329,12 +329,12 @@ def predict_failure(data):
 def update_dashboard():
     global power_df
     try:
-        # Process new data
+        # Process new data from the queue
         data_updated = False
         while not data_queue.empty():
             d = data_queue.get()
             new = pd.DataFrame([{
-                'timestamp': pd.to_datetime(d['timestamp']),  # Convert the timestamp from the data
+                'timestamp': pd.to_datetime(d['timestamp']),
                 'temperature': d['temperature'],
                 'vibration': d['vibration'],
                 'pressure': d['pressure'],
@@ -350,7 +350,7 @@ def update_dashboard():
         if not data_updated:
             return
 
-        # Implement sliding window using the latest timestamp from data
+        # Enforce sliding window
         if not st.session_state.data.empty:
             latest_timestamp = st.session_state.data['timestamp'].max()
             window_start = latest_timestamp - pd.Timedelta(minutes=WINDOW_SIZE)
@@ -361,47 +361,22 @@ def update_dashboard():
         df = st.session_state.data
 
         if not df.empty:
-            # Make failure prediction
+            # Make prediction
             prediction, probability = predict_failure(df)
 
-            # Update failure warning
-            if prediction is not None:
-                with st.session_state['failure_warning']:
-                    if prediction == 1:
-                        st.markdown(
-                            f"""
-                            <div class="failure-warning">
-                                <h3 style="color: red;">⚠️ High Risk of Failure Detected!</h3>
-                                <p>Failure probability: {probability*100:.1f}%</p>
-                                <p>Recommended action: Schedule immediate maintenance check</p>
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
-                    else:
-                        st.markdown(
-                            f"""
-                            <div style="padding: 1rem; border-radius: 0.5rem; background-color: rgba(0, 255, 0, 0.1);">
-                                <h3 style="color: green;">✅ System Operating Normally</h3>
-                                <p>Failure probability: {probability*100:.1f}%</p>
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
-
-            # Update temperature bar first for faster response
+            # Keep temperature chart updated first
             current_temp = df['temperature'].iloc[-1]
-            with st.session_state['temp_container']:
-                st.session_state['temp_gauge'].plotly_chart(
-                    create_temperature_bar(
-                        current_temp,
-                        df['temperature'].min(),
-                        df['temperature'].max()
-                    ),
-                    use_container_width=True
-                )
 
-            # Update other charts
+            st.session_state['temp_gauge'].plotly_chart(
+                create_temperature_bar(
+                    current_temp,
+                    df['temperature'].min(),
+                    df['temperature'].max()
+                ),
+                use_container_width=True
+            )
+
+            # Update line charts
             st.session_state['vib_chart'].plotly_chart(
                 create_line_chart(df, 'vibration', 'Vibration'),
                 use_container_width=True
@@ -417,19 +392,119 @@ def update_dashboard():
                 use_container_width=True
             )
 
-            # Calculate metrics
-            energy_consumption = (power_df['power'] * (1/3600)).sum()  # Convert to Wh
-            failure_probability = probability * 100 if probability is not None else df['failure'].mean() * 100
+            # Compute metrics
+            energy_consumption = (df['power'] * (1/3600)).sum()
+            failure_probability = probability * 100 if probability is not None else 0.0
 
-            # Update metrics with emojis
-            with st.session_state['temp_container']:
-                with st.session_state['metrics'].container():
-                    st.markdown("### Summary Metrics")
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        st.metric("⚡ Total Energy", f"{energy_consumption:.1f} Wh")
-                    with col2:
-                        st.metric("⚠️ Failure Risk", f"{failure_probability:.1f}%")
+            # If we have a predicted failure, log it
+            if prediction == 1:
+                new_failure = {
+                    "Timestamp": df['timestamp'].iloc[-1].strftime("%Y-%m-%d %H:%M:%S"),
+                    "Failure Probability": f"{failure_probability:.1f}%"
+                }
+                new_entry = pd.DataFrame([new_failure])
+                st.session_state.failure_log = pd.concat([st.session_state.failure_log, new_entry], ignore_index=True)
+                # Keep only the last 5
+                st.session_state.failure_log = st.session_state.failure_log.tail(5)
+
+            # Build HTML for the recent failure log
+            if st.session_state.failure_log.empty:
+                log_html = "<p>No failure events logged yet.</p>"
+            else:
+                log_html = "<ol style='list-style-position: inside; margin: 0; padding-left: 20px; font-size: 0.9rem;'>"
+                # reverse order so the most recent is on top
+                for _, row in st.session_state.failure_log.iloc[::-1].iterrows():
+                    log_html += (
+                        f"<li style='margin-bottom: 5px; background-color: #f5f5f5; "
+                        "padding: 5px; border-radius: 5px;'>"
+                        f"<strong>{row['Timestamp']}</strong> - "
+                        f"<span style='color: #d32f2f;'>{row['Failure Probability']}</span>"
+                        "</li>"
+                    )
+                log_html += "</ol>"
+
+            # Prediction
+            if prediction == 1:
+                status_bg = "#ffcccc"  # Red-ish
+                status_color = "red"
+                status_text = (
+                    f"⚠️ <strong style='color: red;'>High Risk of Failure Detected!</strong><br/>"
+                    "Recommended action: Schedule immediate maintenance check</small>"
+                )
+            else:
+                status_bg = "#ccffcc"  # Green-ish
+                status_color = "green"
+                status_text = (
+                    f"✅ System Operating Normally<br/>"
+                )
+
+            # Now build the two-column layout:
+            #   LEFT COLUMN (50% width) => top row: Failure Risk & Total Energy side-by-side, bottom row: System Status
+            #   RIGHT COLUMN (50% width) => the Failure Log
+            box_layout = f"""
+            <div style="display: flex; gap: 1rem; align-items: stretch; margin-top: 1rem;">
+
+            <!-- LEFT COLUMN -->
+            <div style="width: 50%; display: flex; flex-direction: column; gap: 1rem;">
+                <!-- Top row: Failure Risk + Total Energy -->
+                <div style="display: flex; gap: 1rem;">
+                <!-- Failure Risk Box -->
+                <div style="
+                    flex: 1; 
+                    border: 1px solid #EEE; 
+                    border-radius: 8px; 
+                    padding: 10px; 
+                    text-align: center;">
+                    <strong>⚠️ Failure Risk</strong><br/>
+                    <span style="font-size: 1.2em; font-weight: bold;">{failure_probability:.1f}%</span>
+                </div>
+                <!-- Total Energy Box -->
+                <div style="
+                    flex: 1; 
+                    border: 1px solid #EEE; 
+                    border-radius: 8px; 
+                    padding: 10px; 
+                    text-align: center;">
+                    <strong>⚡ Total Energy</strong><br/>
+                    <span style="font-size: 1.2em; font-weight: bold;">{energy_consumption:.1f} Wh</span>
+                </div>
+                </div>
+                <!-- Bottom row: System Status (full width of left column) -->
+                <div style="
+                border: 1px solid #EEE; 
+                border-radius: 8px; 
+                padding: 10px; 
+                background-color: {status_bg};">
+                <strong style="color: {status_color};">{status_text}</strong>
+                </div>
+            </div>
+
+                        <!-- RIGHT COLUMN: Failure Log -->
+            <div style="
+                width: 50%; 
+                border: 1px solid #EEE; 
+                border-radius: 8px; 
+                padding: 10px;
+                text-align: center;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: flex-start;
+            ">
+                <strong style="font-size: 1.1em; font-weight: bold; margin-bottom: 0.5em; display: block;">
+                    📝 Recent Failure Log
+                </strong>
+                <div style="width: 100%; text-align: left;">
+                    {log_html}
+                </div>
+            </div>
+            </div>
+            """
+
+            # Finally, display the HTML in the metrics container
+            with st.session_state['metrics'].container():
+                st.markdown(box_layout, unsafe_allow_html=True)
+
     except Exception as e:
         print(f"Error in update_dashboard: {e}")
 
@@ -463,7 +538,11 @@ if __name__ == "__main__":
             st.session_state.model = load_model()
 
         # Layout
-        st.title("Machine Monitoring Dashboard")
+        st.title("CNC Milling Machine Monitoring Dashboard")
+
+        # Create a container for the system status (operating normally / failure warning)
+        if 'status_message' not in st.session_state:
+            st.session_state['status_message'] = st.empty()
 
         # Create 2x2 grid layout
         row1_col1, row1_col2 = st.columns(2)
@@ -485,8 +564,11 @@ if __name__ == "__main__":
                 with st.session_state['temp_container']:
                     st.session_state['temp_gauge'] = st.empty()
                     st.session_state['metrics'] = st.empty()
-            with failure_section:
-                st.session_state['failure_warning'] = st.empty()
+            # New container for failure log (positioned below the summary metrics)
+            if 'failure_log' not in st.session_state:
+                st.session_state['failure_log'] = pd.DataFrame(columns=["timestamp", "Failure Probability"])
+            if 'failure_log_placeholder' not in st.session_state:
+                st.session_state['failure_log_placeholder'] = st.empty()
 
         while True:
             update_dashboard()
