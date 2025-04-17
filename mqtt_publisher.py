@@ -11,7 +11,7 @@ MQTT_TOPIC = "machine/data"
 VOLTAGE = 220  # Assumed constant voltage for power calculation
 
 # Load the dataset to get value ranges
-df = pd.read_csv('Predictive_Maintenance_v2.csv')
+df = pd.read_csv('data/Predictive_Maintenance_v2_QAS1.csv')
 
 # Convert timestamp column to datetime if it's not already
 df['timestamp'] = pd.to_datetime(df['timestamp'])
