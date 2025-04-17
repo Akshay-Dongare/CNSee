@@ -18,6 +18,7 @@ CSV_HEADERS = ['timestamp', 'temperature', 'vibration', 'pressure',
                'motor_current', 'power', 'failure']
 
 MESSAGE_DELAY = 1
+VOLTAGE = 200
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -54,17 +55,21 @@ try:
     # Start the MQTT Client
     client.loop_start()
 
-    machine_df = pd.read_csv(args.csv_file, header=None, names=CSV_HEADERS)
+    machine_df = pd.read_csv(args.csv_file)
+
+    # Convert timestamp column to datetime if it's not already
+    machine_df['timestamp'] = pd.to_datetime(machine_df['timestamp'])
 
     # converts row to json array and adds to datastream
     for row in machine_df.itertuples():
         json_row = {
-            'timestamp': [row.timestamp],
-            'temperature': [row.temperature],
-            'vibration': [row.vibration],
-            'motor_current': [row.motor_current],
-            'power': [row.power],
-            'failure': [row.failure]
+            'timestamp': row.timestamp.isoformat(),
+            'temperature': row.temperature,
+            'vibration': row.vibration,
+            'pressure': row.pressure,
+            'motor_current': row.motor_current,
+            'power': row.motor_current * VOLTAGE,
+            'failure': row.failure
         }
         json_string = json.dumps(json_row)
         client.publish(DATA_TOPIC, json_string, qos=QOS, retain=RETAIN)
