@@ -63,9 +63,9 @@ def load_models():
     pressure_y_scaler_path = os.path.join(model_path, 'pressure_scaler_multi_output_xgboost_y.pkl')
     
     # LOF anomaly detection model paths
-    lof_vibration_path = os.path.join(model_path, 'lof_vibration_model.pkl')
-    lof_pressure_path = os.path.join(model_path, 'lof_pressure_model.pkl')
-    lof_power_path = os.path.join(model_path, 'lof_power_model.pkl')
+    lof_vibration_path = os.path.join(model_path, 'lof_vibration_novelty.pkl')
+    lof_pressure_path = os.path.join(model_path, 'lof_pressure_novelty.pkl')
+    lof_power_path = os.path.join(model_path, 'lof_power_novelty.pkl')
     
     # Check which files exist
     print(f"Checking for models in {model_path}:")
@@ -465,33 +465,11 @@ def detect_vibration_anomalies(data):
             print(f"Too few points ({len(vibration_values)}) for reliable anomaly detection")
             return np.zeros(len(vibration_values), dtype=bool), np.zeros(len(vibration_values))
         
-        # Check if model was trained with novelty=True or novelty=False
-        try:
-            # For models trained with novelty=True
-            anomalies = st.session_state.models['lof_vibration'].predict(vibration_values) == -1
-            
-            # Get anomaly scores
-            scores = st.session_state.models['lof_vibration'].decision_function(vibration_values)
-            
-        except AttributeError:
-            # For models trained with novelty=False (default)
-            # Clone the model to avoid modifying the original
-            lof_model = clone(st.session_state.models['lof_vibration'])
-            
-            # Adjust n_neighbors if needed
-            n_samples = len(vibration_values)
-            if hasattr(lof_model, 'n_neighbors') and lof_model.n_neighbors >= n_samples:
-                # Set to half the data points or n_samples - 1, whichever is smaller but at least 2
-                new_n_neighbors = max(2, min(n_samples - 1, n_samples // 2))
-                print(f"Adjusting n_neighbors from {lof_model.n_neighbors} to {new_n_neighbors} for {n_samples} data points")
-                lof_model.n_neighbors = new_n_neighbors
-            
-            # Use fit_predict which only works on the data it's fitted on
-            print("Using fit_predict as LOF model was trained with novelty=False")
-            anomalies = lof_model.fit_predict(vibration_values) == -1
-            
-            # Get the negative outlier factor directly from the model
-            scores = lof_model.negative_outlier_factor_
+        # For models trained with novelty=True
+        anomalies = st.session_state.models['lof_vibration'].predict(vibration_values) == -1
+        
+        # Get anomaly scores
+        scores = st.session_state.models['lof_vibration'].decision_function(vibration_values)
         
         print(f"Detected {sum(anomalies)} vibration anomalies out of {len(data)} points")
         return anomalies, scores
@@ -521,33 +499,11 @@ def detect_pressure_anomalies(data):
             print(f"Too few points ({len(pressure_values)}) for reliable pressure anomaly detection")
             return np.zeros(len(pressure_values), dtype=bool), np.zeros(len(pressure_values))
         
-        # Check if model was trained with novelty=True or novelty=False
-        try:
-            # For models trained with novelty=True
-            anomalies = st.session_state.models['lof_pressure'].predict(pressure_values) == -1
-            
-            # Get anomaly scores
-            scores = st.session_state.models['lof_pressure'].decision_function(pressure_values)
-            
-        except AttributeError:
-            # For models trained with novelty=False (default)
-            # Clone the model to avoid modifying the original
-            lof_model = clone(st.session_state.models['lof_pressure'])
-            
-            # Adjust n_neighbors if needed
-            n_samples = len(pressure_values)
-            if hasattr(lof_model, 'n_neighbors') and lof_model.n_neighbors >= n_samples:
-                # Set to half the data points or n_samples - 1, whichever is smaller but at least 2
-                new_n_neighbors = max(2, min(n_samples - 1, n_samples // 2))
-                print(f"Adjusting n_neighbors from {lof_model.n_neighbors} to {new_n_neighbors} for {n_samples} data points")
-                lof_model.n_neighbors = new_n_neighbors
-            
-            # Use fit_predict which only works on the data it's fitted on
-            print("Using fit_predict as LOF model was trained with novelty=False")
-            anomalies = lof_model.fit_predict(pressure_values) == -1
-            
-            # Get the negative outlier factor directly from the model
-            scores = lof_model.negative_outlier_factor_
+        # For models trained with novelty=True
+        anomalies = st.session_state.models['lof_pressure'].predict(pressure_values) == -1
+        
+        # Get anomaly scores
+        scores = st.session_state.models['lof_pressure'].decision_function(pressure_values)
         
         print(f"Detected {sum(anomalies)} pressure anomalies out of {len(data)} points")
         return anomalies, scores
@@ -577,33 +533,11 @@ def detect_power_anomalies(data):
             print(f"Too few points ({len(power_values)}) for reliable power anomaly detection")
             return np.zeros(len(power_values), dtype=bool), np.zeros(len(power_values))
         
-        # Check if model was trained with novelty=True or novelty=False
-        try:
-            # For models trained with novelty=True
-            anomalies = st.session_state.models['lof_power'].predict(power_values) == -1
-            
-            # Get anomaly scores
-            scores = st.session_state.models['lof_power'].decision_function(power_values)
-            
-        except AttributeError:
-            # For models trained with novelty=False (default)
-            # Clone the model to avoid modifying the original
-            lof_model = clone(st.session_state.models['lof_power'])
-            
-            # Adjust n_neighbors if needed
-            n_samples = len(power_values)
-            if hasattr(lof_model, 'n_neighbors') and lof_model.n_neighbors >= n_samples:
-                # Set to half the data points or n_samples - 1, whichever is smaller but at least 2
-                new_n_neighbors = max(2, min(n_samples - 1, n_samples // 2))
-                print(f"Adjusting n_neighbors from {lof_model.n_neighbors} to {new_n_neighbors} for {n_samples} data points")
-                lof_model.n_neighbors = new_n_neighbors
-            
-            # Use fit_predict which only works on the data it's fitted on
-            print("Using fit_predict as LOF power model was trained with novelty=False")
-            anomalies = lof_model.fit_predict(power_values) == -1
-            
-            # Get the negative outlier factor directly from the model
-            scores = lof_model.negative_outlier_factor_
+        # For models trained with novelty=True
+        anomalies = st.session_state.models['lof_power'].predict(power_values) == -1
+        
+        # Get anomaly scores
+        scores = st.session_state.models['lof_power'].decision_function(power_values)
         
         print(f"Detected {sum(anomalies)} power anomalies out of {len(data)} points")
         return anomalies, scores
