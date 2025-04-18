@@ -9,6 +9,8 @@ from datetime import datetime, timedelta
 import time
 import numpy as np
 import joblib
+import pickle
+import os
 
 # Config
 MQTT_BROKER = "localhost"
@@ -17,6 +19,7 @@ MQTT_TOPIC = "machine/data"
 VOLTAGE = 220
 WINDOW_SIZE = 60  # 60 minutes
 SLIDE_STEP = 5    # 5 minutes
+N_FUTURE_STEPS = 10  # Future steps for vibration forecasting
 
 # Temperature thresholds for color changes
 TEMP_THRESHOLDS = {
@@ -25,16 +28,140 @@ TEMP_THRESHOLDS = {
     # Above warning is danger (red)
 }
 
-# Load the trained model
+# Load the trained models
 @st.cache_resource
-def load_model():
+def load_models():
+    models = {}
+    model_path = 'models'
+    
+    # Check if model directory exists
+    if not os.path.exists(model_path):
+        print(f"Error: Model directory '{model_path}' not found!")
+        return {'failure': None, 
+                'vibration_forecast': None, 'vib_scaler_x': None, 'vib_scaler_y': None,
+                'power_forecast': None, 'power_scaler_x': None, 'power_scaler_y': None,
+                'pressure_forecast': None, 'pressure_scaler_x': None, 'pressure_scaler_y': None}
+    
+    # Define model paths
+    failure_model_path = os.path.join(model_path, 'random_forest_model.joblib')
+    
+    # Vibration model paths
+    vibration_model_path = os.path.join(model_path, 'vibration_forecasting_multi_output_xgboost_10steps.joblib')
+    x_scaler_path = os.path.join(model_path, 'vibration_scaler_multi_output_xgboost_x.pkl')
+    y_scaler_path = os.path.join(model_path, 'vibration_scaler_multi_output_xgboost_y.pkl')
+    
+    # Power consumption model paths
+    power_model_path = os.path.join(model_path, 'power_forecasting_multi_output_xgboost_10steps.joblib')
+    power_x_scaler_path = os.path.join(model_path, 'power_scaler_multi_output_xgboost_x.pkl')
+    power_y_scaler_path = os.path.join(model_path, 'power_scaler_multi_output_xgboost_y.pkl')
+    
+    # Pressure model paths
+    pressure_model_path = os.path.join(model_path, 'pressure_forecasting_multi_output_xgboost_10steps.joblib')
+    pressure_x_scaler_path = os.path.join(model_path, 'pressure_scaler_multi_output_xgboost_x.pkl')
+    pressure_y_scaler_path = os.path.join(model_path, 'pressure_scaler_multi_output_xgboost_y.pkl')
+    
+    # Check which files exist
+    print(f"Checking for models in {model_path}:")
+    all_paths = [
+        failure_model_path, 
+        vibration_model_path, x_scaler_path, y_scaler_path,
+        power_model_path, power_x_scaler_path, power_y_scaler_path,
+        pressure_model_path, pressure_x_scaler_path, pressure_y_scaler_path
+    ]
+    
+    for path in all_paths:
+        print(f"  - {path}: {'Found' if os.path.exists(path) else 'Not found'}")
+    
     try:
-        model = joblib.load('random_forest_model.joblib')
-        print("Model loaded successfully!")
-        return model
+        # Load failure prediction model
+        if os.path.exists(failure_model_path):
+            models['failure'] = joblib.load(failure_model_path)
+            print("Failure prediction model loaded successfully!")
+        else:
+            print(f"Warning: Failure prediction model not found at '{failure_model_path}'")
+            models['failure'] = None
+        
+        # Load vibration forecasting model and scalers
+        if os.path.exists(vibration_model_path):
+            models['vibration_forecast'] = joblib.load(vibration_model_path)
+            print("Vibration forecasting model loaded successfully!")
+        else:
+            print(f"Warning: Vibration forecasting model not found at '{vibration_model_path}'")
+            models['vibration_forecast'] = None
+        
+        if os.path.exists(x_scaler_path):
+            with open(x_scaler_path, 'rb') as file:
+                models['vib_scaler_x'] = pickle.load(file)
+            print("Vibration X scaler loaded successfully!")
+        else:
+            print(f"Warning: Vibration X scaler not found at '{x_scaler_path}'")
+            models['vib_scaler_x'] = None
+            
+        if os.path.exists(y_scaler_path):
+            with open(y_scaler_path, 'rb') as file:
+                models['vib_scaler_y'] = pickle.load(file)
+            print("Vibration Y scaler loaded successfully!")
+        else:
+            print(f"Warning: Vibration Y scaler not found at '{y_scaler_path}'")
+            models['vib_scaler_y'] = None
+            
+        # Load power consumption forecasting model and scalers
+        if os.path.exists(power_model_path):
+            models['power_forecast'] = joblib.load(power_model_path)
+            print("Power forecasting model loaded successfully!")
+        else:
+            print(f"Warning: Power forecasting model not found at '{power_model_path}'")
+            models['power_forecast'] = None
+        
+        if os.path.exists(power_x_scaler_path):
+            with open(power_x_scaler_path, 'rb') as file:
+                models['power_scaler_x'] = pickle.load(file)
+            print("Power X scaler loaded successfully!")
+        else:
+            print(f"Warning: Power X scaler not found at '{power_x_scaler_path}'")
+            models['power_scaler_x'] = None
+            
+        if os.path.exists(power_y_scaler_path):
+            with open(power_y_scaler_path, 'rb') as file:
+                models['power_scaler_y'] = pickle.load(file)
+            print("Power Y scaler loaded successfully!")
+        else:
+            print(f"Warning: Power Y scaler not found at '{power_y_scaler_path}'")
+            models['power_scaler_y'] = None
+            
+        # Load pressure forecasting model and scalers
+        if os.path.exists(pressure_model_path):
+            models['pressure_forecast'] = joblib.load(pressure_model_path)
+            print("Pressure forecasting model loaded successfully!")
+        else:
+            print(f"Warning: Pressure forecasting model not found at '{pressure_model_path}'")
+            models['pressure_forecast'] = None
+        
+        if os.path.exists(pressure_x_scaler_path):
+            with open(pressure_x_scaler_path, 'rb') as file:
+                models['pressure_scaler_x'] = pickle.load(file)
+            print("Pressure X scaler loaded successfully!")
+        else:
+            print(f"Warning: Pressure X scaler not found at '{pressure_x_scaler_path}'")
+            models['pressure_scaler_x'] = None
+            
+        if os.path.exists(pressure_y_scaler_path):
+            with open(pressure_y_scaler_path, 'rb') as file:
+                models['pressure_scaler_y'] = pickle.load(file)
+            print("Pressure Y scaler loaded successfully!")
+        else:
+            print(f"Warning: Pressure Y scaler not found at '{pressure_y_scaler_path}'")
+            models['pressure_scaler_y'] = None
+        
+        return models
     except Exception as e:
-        print(f"Error loading model: {e}")
-        return None
+        print(f"Error loading models: {e}")
+        import traceback
+        traceback.print_exc()
+        return {'failure': None, 
+                'vibration_forecast': None, 'vib_scaler_x': None, 'vib_scaler_y': None,
+                'power_forecast': None, 'power_scaler_x': None, 'power_scaler_y': None,
+                'pressure_forecast': None, 'pressure_scaler_x': None, 'pressure_scaler_y': None}
 
 # Page config
 st.set_page_config(
@@ -114,7 +241,10 @@ threading.Thread(target=start_mqtt_client, daemon=True).start()
 if 'data' not in st.session_state:
     st.session_state.data = pd.DataFrame(columns=['timestamp', 'temperature', 'vibration', 'pressure', 'motor_current', 'power', 'failure'])
     st.session_state.last_slide = datetime.now()
-    st.session_state.model = load_model()
+    st.session_state.models = load_models()
+    st.session_state.vibration_forecast = None
+    st.session_state.power_forecast = None
+    st.session_state.pressure_forecast = None
 
 # Layout
 st.title("CNC Milling Machine Monitoring Dashboard")
@@ -277,16 +407,63 @@ def create_temperature_bar(value, min_val, max_val, num_segments=12):
     
     return fig
 
-def create_line_chart(df, y_col, title, height=300):
+def create_line_chart(df, y_col, title, height=300, forecast_data=None):
     fig = go.Figure()
     
+    # Add actual data
     fig.add_trace(go.Scatter(
         x=df['timestamp'],
         y=df[y_col],
         mode='lines',
-        name=y_col,
-        line=dict(width=2)
+        name='Actual',
+        line=dict(width=2, color='blue')
     ))
+    
+    # Add forecast data if available
+    if forecast_data is not None and y_col in ['vibration', 'power', 'pressure'] and len(forecast_data) > 0:
+        # Get the last timestamp and value from the actual data
+        last_time = df['timestamp'].iloc[-1]
+        last_value = df[y_col].iloc[-1]
+        
+        # Create forecast timestamps (1 minute intervals)
+        forecast_times = [last_time + timedelta(minutes=i+1) for i in range(len(forecast_data))]
+        
+        # Convert forecast_data to a list if it's a numpy array
+        if hasattr(forecast_data, 'tolist'):
+            forecast_values = forecast_data.tolist()
+        else:
+            forecast_values = list(forecast_data)
+            
+        print(f"Plotting {y_col} forecast: {forecast_values}")
+        
+        # Set forecast color based on the metric
+        if y_col == 'vibration':
+            forecast_color = 'red'
+        elif y_col == 'power':
+            forecast_color = 'orange'
+        elif y_col == 'pressure':
+            forecast_color = 'purple'
+        else:
+            forecast_color = 'red'
+        
+        # Add a line trace for the forecast
+        fig.add_trace(go.Scatter(
+            x=[last_time] + forecast_times,
+            y=[last_value] + forecast_values,
+            mode='lines',
+            name=f'{y_col.capitalize()} Forecast (line)',
+            line=dict(color=forecast_color, width=2, dash='dash'),
+            showlegend=False
+        ))
+        
+        # Add a scatter trace with markers for the forecast points
+        fig.add_trace(go.Scatter(
+            x=forecast_times,
+            y=forecast_values,
+            mode='markers',
+            name=f'{y_col.capitalize()} Forecast (10 min)',
+            marker=dict(color=forecast_color, size=6, symbol='circle')
+        ))
     
     fig.update_layout(
         title=title,
@@ -304,7 +481,17 @@ def create_line_chart(df, y_col, title, height=300):
             showgrid=True,
             gridwidth=1,
             gridcolor='LightGray',
-            title=y_col
+            title=y_col.capitalize()
+        ),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.7)",
+            bordercolor="LightGray",
+            borderwidth=1
         )
     )
     
@@ -331,7 +518,7 @@ if 'placeholder' not in st.session_state:
 
 def predict_failure(data):
     """Make failure prediction using the loaded model"""
-    if st.session_state.model is None:
+    if st.session_state.models['failure'] is None:
         return None, None
     
     # Prepare data for prediction
@@ -340,12 +527,270 @@ def predict_failure(data):
     
     try:
         # Make prediction
-        prediction = st.session_state.model.predict(X)
-        probability = st.session_state.model.predict_proba(X)[0, 1]  # Probability of failure
+        prediction = st.session_state.models['failure'].predict(X)
+        probability = st.session_state.models['failure'].predict_proba(X)[0, 1]  # Probability of failure
         return prediction[0], probability
     except Exception as e:
         print(f"Error making prediction: {e}")
         return None, None
+
+def predict_vibration(data):
+    """Make vibration forecasting using the loaded model"""
+    if (st.session_state.models['vibration_forecast'] is None or 
+        st.session_state.models['vib_scaler_x'] is None or 
+        st.session_state.models['vib_scaler_y'] is None):
+        print("Vibration forecasting models not loaded")
+        return None
+    
+    try:
+        # We need at least 6 data points for the model
+        if len(data) < 6:
+            print(f"Not enough data for vibration forecasting (need 6, have {len(data)})")
+            return None
+            
+        # Create input features
+        features = ['temperature', 'vibration', 'pressure', 'power']
+        n_lags = 6
+        
+        # Create the feature vector manually instead of using shift()
+        # We'll use the data in reverse order
+        latest_data = data.iloc[-n_lags:].copy()[features]
+        
+        if len(latest_data) < n_lags:
+            print(f"Not enough data points after filtering (need {n_lags}, have {len(latest_data)})")
+            return None
+        
+        # Create the input row with the current values and lag values
+        input_row = {}
+        
+        # Add the current feature values (from the most recent data point)
+        for feat in features:
+            if feat != 'vibration':  # Skip vibration as we'll add lags for it
+                input_row[feat] = latest_data.iloc[-1][feat]
+        
+        # Add the lag values for vibration
+        # Lag 1 is the previous value, lag 2 is two steps back, etc.
+        for lag in range(1, n_lags + 1):
+            if lag <= len(latest_data):
+                # Use negative indexing to get from newest to oldest
+                # -1 is the most recent, -2 is one before that, etc.
+                input_row[f'vibration_lag_{lag}'] = latest_data.iloc[-lag]['vibration']
+            else:
+                print(f"Warning: Not enough history for lag {lag}")
+                return None
+        
+        # Create a dataframe with just this single row of features
+        input_df = pd.DataFrame([input_row])
+        
+        # Get the feature columns in the same order as during training
+        feature_cols = [col for col in input_df.columns if '_lag_' in col or col in features if col != 'vibration']
+        
+        # Make sure all necessary columns are present
+        expected_cols = []
+        for feat in features:
+            if feat != 'vibration':
+                expected_cols.append(feat)
+        for lag in range(1, n_lags + 1):
+            expected_cols.append(f'vibration_lag_{lag}')
+        
+        missing_cols = [col for col in expected_cols if col not in feature_cols]
+        if missing_cols:
+            print(f"Missing required columns: {missing_cols}")
+            return None
+        
+        # Print debugging info
+        print(f"Feature columns: {feature_cols}")
+        print(f"Input data: {input_df[feature_cols].values.tolist()}")
+        
+        # Scale the input
+        X = st.session_state.models['vib_scaler_x'].transform(input_df[feature_cols])
+        
+        # Make prediction
+        predicted_scaled = st.session_state.models['vibration_forecast'].predict(X)
+        
+        # Inverse transform the prediction
+        predicted_vibration = st.session_state.models['vib_scaler_y'].inverse_transform(predicted_scaled)[0]
+        
+        print(f"Generated vibration forecast: {predicted_vibration}")
+        return predicted_vibration
+        
+    except Exception as e:
+        print(f"Error making vibration forecast: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
+
+def predict_power(data):
+    """Make power consumption forecasting using the loaded model"""
+    if (st.session_state.models['power_forecast'] is None or 
+        st.session_state.models['power_scaler_x'] is None or 
+        st.session_state.models['power_scaler_y'] is None):
+        print("Power forecasting models not loaded")
+        return None
+    
+    try:
+        # We need at least 6 data points for the model
+        if len(data) < 6:
+            print(f"Not enough data for power forecasting (need 6, have {len(data)})")
+            return None
+            
+        # Create input features
+        features = ['temperature', 'vibration', 'pressure', 'power']
+        n_lags = 6
+        
+        # Create the feature vector manually instead of using shift()
+        # We'll use the data in reverse order
+        latest_data = data.iloc[-n_lags:].copy()[features]
+        
+        if len(latest_data) < n_lags:
+            print(f"Not enough data points after filtering (need {n_lags}, have {len(latest_data)})")
+            return None
+        
+        # Create the input row with the current values and lag values
+        input_row = {}
+        
+        # Add the current feature values (from the most recent data point)
+        for feat in features:
+            if feat != 'power':  # Skip power as we'll add lags for it
+                input_row[feat] = latest_data.iloc[-1][feat]
+        
+        # Add the lag values for power
+        # Lag 1 is the previous value, lag 2 is two steps back, etc.
+        for lag in range(1, n_lags + 1):
+            if lag <= len(latest_data):
+                # Use negative indexing to get from newest to oldest
+                # -1 is the most recent, -2 is one before that, etc.
+                input_row[f'power_lag_{lag}'] = latest_data.iloc[-lag]['power']
+            else:
+                print(f"Warning: Not enough history for lag {lag}")
+                return None
+        
+        # Create a dataframe with just this single row of features
+        input_df = pd.DataFrame([input_row])
+        
+        # Get the feature columns in the same order as during training
+        feature_cols = [col for col in input_df.columns if '_lag_' in col or col in features if col != 'power']
+        
+        # Make sure all necessary columns are present
+        expected_cols = []
+        for feat in features:
+            if feat != 'power':
+                expected_cols.append(feat)
+        for lag in range(1, n_lags + 1):
+            expected_cols.append(f'power_lag_{lag}')
+        
+        missing_cols = [col for col in expected_cols if col not in feature_cols]
+        if missing_cols:
+            print(f"Missing required columns for power forecasting: {missing_cols}")
+            return None
+        
+        # Print debugging info
+        print(f"Power feature columns: {feature_cols}")
+        print(f"Power input data: {input_df[feature_cols].values.tolist()}")
+        
+        # Scale the input
+        X = st.session_state.models['power_scaler_x'].transform(input_df[feature_cols])
+        
+        # Make prediction
+        predicted_scaled = st.session_state.models['power_forecast'].predict(X)
+        
+        # Inverse transform the prediction
+        predicted_power = st.session_state.models['power_scaler_y'].inverse_transform(predicted_scaled)[0]
+        
+        print(f"Generated power forecast: {predicted_power}")
+        return predicted_power
+        
+    except Exception as e:
+        print(f"Error making power forecast: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
+
+def predict_pressure(data):
+    """Make pressure forecasting using the loaded model"""
+    if (st.session_state.models['pressure_forecast'] is None or 
+        st.session_state.models['pressure_scaler_x'] is None or 
+        st.session_state.models['pressure_scaler_y'] is None):
+        print("Pressure forecasting models not loaded")
+        return None
+    
+    try:
+        # We need at least 6 data points for the model
+        if len(data) < 6:
+            print(f"Not enough data for pressure forecasting (need 6, have {len(data)})")
+            return None
+            
+        # Create input features
+        features = ['temperature', 'vibration', 'pressure', 'power']
+        n_lags = 6
+        
+        # Create the feature vector manually instead of using shift()
+        # We'll use the data in reverse order
+        latest_data = data.iloc[-n_lags:].copy()[features]
+        
+        if len(latest_data) < n_lags:
+            print(f"Not enough data points after filtering (need {n_lags}, have {len(latest_data)})")
+            return None
+        
+        # Create the input row with the current values and lag values
+        input_row = {}
+        
+        # Add the current feature values (from the most recent data point)
+        for feat in features:
+            if feat != 'pressure':  # Skip pressure as we'll add lags for it
+                input_row[feat] = latest_data.iloc[-1][feat]
+        
+        # Add the lag values for pressure
+        # Lag 1 is the previous value, lag 2 is two steps back, etc.
+        for lag in range(1, n_lags + 1):
+            if lag <= len(latest_data):
+                # Use negative indexing to get from newest to oldest
+                # -1 is the most recent, -2 is one before that, etc.
+                input_row[f'pressure_lag_{lag}'] = latest_data.iloc[-lag]['pressure']
+            else:
+                print(f"Warning: Not enough history for lag {lag}")
+                return None
+        
+        # Create a dataframe with just this single row of features
+        input_df = pd.DataFrame([input_row])
+        
+        # Get the feature columns in the same order as during training
+        feature_cols = [col for col in input_df.columns if '_lag_' in col or col in features if col != 'pressure']
+        
+        # Make sure all necessary columns are present
+        expected_cols = []
+        for feat in features:
+            if feat != 'pressure':
+                expected_cols.append(feat)
+        for lag in range(1, n_lags + 1):
+            expected_cols.append(f'pressure_lag_{lag}')
+        
+        missing_cols = [col for col in expected_cols if col not in feature_cols]
+        if missing_cols:
+            print(f"Missing required columns for pressure forecasting: {missing_cols}")
+            return None
+        
+        # Print debugging info
+        print(f"Pressure feature columns: {feature_cols}")
+        print(f"Pressure input data: {input_df[feature_cols].values.tolist()}")
+        
+        # Scale the input
+        X = st.session_state.models['pressure_scaler_x'].transform(input_df[feature_cols])
+        
+        # Make prediction
+        predicted_scaled = st.session_state.models['pressure_forecast'].predict(X)
+        
+        # Inverse transform the prediction
+        predicted_pressure = st.session_state.models['pressure_scaler_y'].inverse_transform(predicted_scaled)[0]
+        
+        print(f"Generated pressure forecast: {predicted_pressure}")
+        return predicted_pressure
+        
+    except Exception as e:
+        print(f"Error making pressure forecast: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
 
 def update_dashboard():
     try:
@@ -379,8 +824,31 @@ def update_dashboard():
         df = st.session_state.data
 
         if not df.empty:
-            # Make prediction
+            # Make failure prediction
             prediction, probability = predict_failure(df)
+            
+            # Make vibration forecast
+            vibration_forecast = predict_vibration(df)
+            st.session_state.vibration_forecast = vibration_forecast
+            
+            # Make power forecast
+            power_forecast = predict_power(df)
+            st.session_state.power_forecast = power_forecast
+            
+            # Make pressure forecast
+            pressure_forecast = predict_pressure(df)
+            st.session_state.pressure_forecast = pressure_forecast
+            
+            # Print debug info
+            print(f"Vibration forecast available: {vibration_forecast is not None}")
+            if vibration_forecast is not None:
+                print(f"Forecast shape: {vibration_forecast.shape if hasattr(vibration_forecast, 'shape') else 'Not an array'}")
+            print(f"Power forecast available: {power_forecast is not None}")
+            if power_forecast is not None:
+                print(f"Forecast shape: {power_forecast.shape if hasattr(power_forecast, 'shape') else 'Not an array'}")
+            print(f"Pressure forecast available: {pressure_forecast is not None}")
+            if pressure_forecast is not None:
+                print(f"Forecast shape: {pressure_forecast.shape if hasattr(pressure_forecast, 'shape') else 'Not an array'}")
 
             # Keep temperature chart updated first
             current_temp = df['temperature'].iloc[-1]
@@ -395,15 +863,15 @@ def update_dashboard():
 
             # Update line charts
             st.session_state['vib_chart'].plotly_chart(
-                create_line_chart(df, 'vibration', 'Vibration'),
+                create_line_chart(df, 'vibration', 'Vibration', forecast_data=vibration_forecast),
                 use_container_width=True
             )
             st.session_state['press_chart'].plotly_chart(
-                create_line_chart(df, 'pressure', 'Pressure'),
+                create_line_chart(df, 'pressure', 'Pressure', forecast_data=pressure_forecast),
                 use_container_width=True
             )
             st.session_state['power_chart'].plotly_chart(
-                create_line_chart(df, 'power', 'Power Consumption'),
+                create_line_chart(df, 'power', 'Power Consumption', forecast_data=power_forecast),
                 use_container_width=True
             )
 
