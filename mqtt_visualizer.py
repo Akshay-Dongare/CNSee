@@ -11,6 +11,7 @@ import numpy as np
 import joblib
 import pickle
 import os
+from sklearn.base import clone
 
 # Config
 MQTT_BROKER = "localhost"
@@ -40,7 +41,8 @@ def load_models():
         return {'failure': None, 
                 'vibration_forecast': None, 'vib_scaler_x': None, 'vib_scaler_y': None,
                 'power_forecast': None, 'power_scaler_x': None, 'power_scaler_y': None,
-                'pressure_forecast': None, 'pressure_scaler_x': None, 'pressure_scaler_y': None}
+                'pressure_forecast': None, 'pressure_scaler_x': None, 'pressure_scaler_y': None,
+                'lof_vibration': None, 'lof_pressure': None, 'lof_power': None}
     
     # Define model paths
     failure_model_path = os.path.join(model_path, 'random_forest_model.joblib')
@@ -60,13 +62,19 @@ def load_models():
     pressure_x_scaler_path = os.path.join(model_path, 'pressure_scaler_multi_output_xgboost_x.pkl')
     pressure_y_scaler_path = os.path.join(model_path, 'pressure_scaler_multi_output_xgboost_y.pkl')
     
+    # LOF anomaly detection model paths
+    lof_vibration_path = os.path.join(model_path, 'lof_vibration_novelty.pkl')
+    lof_pressure_path = os.path.join(model_path, 'lof_pressure_novelty.pkl')
+    lof_power_path = os.path.join(model_path, 'lof_power_novelty.pkl')
+    
     # Check which files exist
     print(f"Checking for models in {model_path}:")
     all_paths = [
         failure_model_path, 
         vibration_model_path, x_scaler_path, y_scaler_path,
         power_model_path, power_x_scaler_path, power_y_scaler_path,
-        pressure_model_path, pressure_x_scaler_path, pressure_y_scaler_path
+        pressure_model_path, pressure_x_scaler_path, pressure_y_scaler_path,
+        lof_vibration_path, lof_pressure_path, lof_power_path
     ]
     
     for path in all_paths:
@@ -152,6 +160,28 @@ def load_models():
         else:
             print(f"Warning: Pressure Y scaler not found at '{pressure_y_scaler_path}'")
             models['pressure_scaler_y'] = None
+            
+        # Load LOF anomaly detection models
+        if os.path.exists(lof_vibration_path):
+            models['lof_vibration'] = joblib.load(lof_vibration_path)
+            print("LOF vibration anomaly detection model loaded successfully!")
+        else:
+            print(f"Warning: LOF vibration model not found at '{lof_vibration_path}'")
+            models['lof_vibration'] = None
+            
+        if os.path.exists(lof_pressure_path):
+            models['lof_pressure'] = joblib.load(lof_pressure_path)
+            print("LOF pressure anomaly detection model loaded successfully!")
+        else:
+            print(f"Warning: LOF pressure model not found at '{lof_pressure_path}'")
+            models['lof_pressure'] = None
+            
+        if os.path.exists(lof_power_path):
+            models['lof_power'] = joblib.load(lof_power_path)
+            print("LOF power anomaly detection model loaded successfully!")
+        else:
+            print(f"Warning: LOF power model not found at '{lof_power_path}'")
+            models['lof_power'] = None
         
         return models
     except Exception as e:
@@ -161,7 +191,8 @@ def load_models():
         return {'failure': None, 
                 'vibration_forecast': None, 'vib_scaler_x': None, 'vib_scaler_y': None,
                 'power_forecast': None, 'power_scaler_x': None, 'power_scaler_y': None,
-                'pressure_forecast': None, 'pressure_scaler_x': None, 'pressure_scaler_y': None}
+                'pressure_forecast': None, 'pressure_scaler_x': None, 'pressure_scaler_y': None,
+                'lof_vibration': None, 'lof_pressure': None, 'lof_power': None}
 
 # Page config
 st.set_page_config(
@@ -245,6 +276,14 @@ if 'data' not in st.session_state:
     st.session_state.vibration_forecast = None
     st.session_state.power_forecast = None
     st.session_state.pressure_forecast = None
+    
+    # Anomaly detection variables
+    st.session_state.vibration_anomalies = None
+    st.session_state.anomaly_scores = None
+    st.session_state.pressure_anomalies = None
+    st.session_state.pressure_anomaly_scores = None
+    st.session_state.power_anomalies = None
+    st.session_state.power_anomaly_scores = None
 
 # Layout
 st.title("CNC Milling Machine Monitoring Dashboard")
@@ -407,7 +446,109 @@ def create_temperature_bar(value, min_val, max_val, num_segments=12):
     
     return fig
 
-def create_line_chart(df, y_col, title, height=300, forecast_data=None):
+def detect_vibration_anomalies(data):
+    """Detect anomalies in vibration data using the LOF model"""
+    if st.session_state.models['lof_vibration'] is None:
+        print("LOF vibration model not loaded")
+        return None, None
+    
+    try:
+        # Make sure we have data
+        if len(data) == 0:
+            return None, None
+            
+        # Extract vibration data as a column vector for LOF
+        vibration_values = data['vibration'].values.reshape(-1, 1)
+        
+        # Skip anomaly detection if we have too few points
+        if len(vibration_values) < 5:
+            print(f"Too few points ({len(vibration_values)}) for reliable anomaly detection")
+            return np.zeros(len(vibration_values), dtype=bool), np.zeros(len(vibration_values))
+        
+        # For models trained with novelty=True
+        anomalies = st.session_state.models['lof_vibration'].predict(vibration_values) == -1
+        
+        # Get anomaly scores
+        scores = st.session_state.models['lof_vibration'].decision_function(vibration_values)
+        
+        print(f"Detected {sum(anomalies)} vibration anomalies out of {len(data)} points")
+        return anomalies, scores
+        
+    except Exception as e:
+        print(f"Error detecting vibration anomalies: {e}")
+        import traceback
+        traceback.print_exc()
+        return None, None
+
+def detect_pressure_anomalies(data):
+    """Detect anomalies in pressure data using the LOF model"""
+    if st.session_state.models['lof_pressure'] is None:
+        print("LOF pressure model not loaded")
+        return None, None
+    
+    try:
+        # Make sure we have data
+        if len(data) == 0:
+            return None, None
+            
+        # Extract pressure data as a column vector for LOF
+        pressure_values = data['pressure'].values.reshape(-1, 1)
+        
+        # Skip anomaly detection if we have too few points
+        if len(pressure_values) < 5:
+            print(f"Too few points ({len(pressure_values)}) for reliable pressure anomaly detection")
+            return np.zeros(len(pressure_values), dtype=bool), np.zeros(len(pressure_values))
+        
+        # For models trained with novelty=True
+        anomalies = st.session_state.models['lof_pressure'].predict(pressure_values) == -1
+        
+        # Get anomaly scores
+        scores = st.session_state.models['lof_pressure'].decision_function(pressure_values)
+        
+        print(f"Detected {sum(anomalies)} pressure anomalies out of {len(data)} points")
+        return anomalies, scores
+        
+    except Exception as e:
+        print(f"Error detecting pressure anomalies: {e}")
+        import traceback
+        traceback.print_exc()
+        return None, None
+
+def detect_power_anomalies(data):
+    """Detect anomalies in power consumption data using the LOF model"""
+    if st.session_state.models['lof_power'] is None:
+        print("LOF power model not loaded")
+        return None, None
+    
+    try:
+        # Make sure we have data
+        if len(data) == 0:
+            return None, None
+            
+        # Extract power data as a column vector for LOF
+        power_values = data['power'].values.reshape(-1, 1)
+        
+        # Skip anomaly detection if we have too few points
+        if len(power_values) < 5:
+            print(f"Too few points ({len(power_values)}) for reliable power anomaly detection")
+            return np.zeros(len(power_values), dtype=bool), np.zeros(len(power_values))
+        
+        # For models trained with novelty=True
+        anomalies = st.session_state.models['lof_power'].predict(power_values) == -1
+        
+        # Get anomaly scores
+        scores = st.session_state.models['lof_power'].decision_function(power_values)
+        
+        print(f"Detected {sum(anomalies)} power anomalies out of {len(data)} points")
+        return anomalies, scores
+        
+    except Exception as e:
+        print(f"Error detecting power anomalies: {e}")
+        import traceback
+        traceback.print_exc()
+        return None, None
+
+def create_line_chart(df, y_col, title, height=300, forecast_data=None, anomalies=None, anomaly_scores=None):
     fig = go.Figure()
     
     # Add actual data
@@ -418,6 +559,81 @@ def create_line_chart(df, y_col, title, height=300, forecast_data=None):
         name='Actual',
         line=dict(width=2, color='blue')
     ))
+    
+    # Add anomaly points if available 
+    if anomalies is not None:
+        # Create a mask of the anomalous points
+        anomaly_indices = np.where(anomalies)[0]
+        
+        if len(anomaly_indices) > 0:
+            anomaly_x = df['timestamp'].iloc[anomaly_indices]
+            anomaly_y = df[y_col].iloc[anomaly_indices]
+            
+            # Set color scheme based on the metric type
+            if y_col == 'vibration':
+                colorscale = 'YlOrRd_r'  # Yellow-Orange-Red
+                marker_color = 'red'
+                colorbar_title = "Vibration<br>Anomaly<br>Score"
+                hover_prefix = "Vibration"
+            elif y_col == 'pressure':
+                colorscale = 'Blues_r'  # Blues
+                marker_color = 'darkblue'
+                colorbar_title = "Pressure<br>Anomaly<br>Score"
+                hover_prefix = "Pressure"
+            elif y_col == 'power':
+                colorscale = 'Purples_r'  # Purples
+                marker_color = 'darkviolet'
+                colorbar_title = "Power<br>Anomaly<br>Score"
+                hover_prefix = "Power"
+            else:
+                colorscale = 'Greys_r'  # Default
+                marker_color = 'grey'
+                colorbar_title = "Anomaly<br>Score"
+                hover_prefix = y_col.capitalize()
+            
+            # If we have anomaly scores, use them to color-code the points
+            if anomaly_scores is not None:
+                # Get scores for anomalous points only
+                anomaly_point_scores = anomaly_scores[anomaly_indices]
+                
+                # Create a colorscale based on severity
+                # Lower scores = more anomalous = more intense color
+                fig.add_trace(go.Scatter(
+                    x=anomaly_x,
+                    y=anomaly_y,
+                    mode='markers',
+                    name='Anomalies',
+                    marker=dict(
+                        color=anomaly_point_scores,
+                        colorscale=colorscale,
+                        size=10,
+                        symbol='circle',
+                        line=dict(color='black', width=1),
+                        showscale=True,
+                        colorbar=dict(
+                            title=colorbar_title,
+                            thickness=15,
+                            len=0.7,
+                            tickvals=[-0.5, -0.3, -0.1],
+                            ticktext=["Severe", "Moderate", "Mild"]
+                        )
+                    ),
+                    hovertemplate=f'<b>Time</b>: %{{x}}<br><b>{hover_prefix}</b>: %{{y:.4f}}<br><b>Anomaly Score</b>: %{{marker.color:.4f}}'
+                ))
+            else:
+                # Just use a single color for anomalies if no scores available
+                fig.add_trace(go.Scatter(
+                    x=anomaly_x,
+                    y=anomaly_y,
+                    mode='markers',
+                    name='Anomalies',
+                    marker=dict(
+                        color=marker_color,
+                        size=10,
+                        symbol='circle',
+                        line=dict(color='black', width=1)
+                    )
+                ))
     
     # Add forecast data if available
     if forecast_data is not None and y_col in ['vibration', 'power', 'pressure'] and len(forecast_data) > 0:
@@ -440,9 +656,9 @@ def create_line_chart(df, y_col, title, height=300, forecast_data=None):
         if y_col == 'vibration':
             forecast_color = 'red'
         elif y_col == 'power':
-            forecast_color = 'orange'
+            forecast_color = 'darkviolet'
         elif y_col == 'pressure':
-            forecast_color = 'purple'
+            forecast_color = 'darkblue'
         else:
             forecast_color = 'red'
         
@@ -512,7 +728,7 @@ if 'placeholder' not in st.session_state:
             st.session_state['metrics'] = st.empty()
         # New container for failure log (positioned below the summary metrics)
         if 'failure_log' not in st.session_state:
-            st.session_state['failure_log'] = pd.DataFrame(columns=["timestamp", "Failure Probability"])
+            st.session_state['failure_log'] = pd.DataFrame(columns=["Timestamp", "Failure Probability"])
         if 'failure_log_placeholder' not in st.session_state:
             st.session_state['failure_log_placeholder'] = st.empty()
 
@@ -839,6 +1055,21 @@ def update_dashboard():
             pressure_forecast = predict_pressure(df)
             st.session_state.pressure_forecast = pressure_forecast
             
+            # Detect vibration anomalies
+            vibration_anomalies, scores = detect_vibration_anomalies(df)
+            st.session_state.vibration_anomalies = vibration_anomalies
+            st.session_state.anomaly_scores = scores
+            
+            # Detect pressure anomalies
+            pressure_anomalies, pressure_scores = detect_pressure_anomalies(df)
+            st.session_state.pressure_anomalies = pressure_anomalies
+            st.session_state.pressure_anomaly_scores = pressure_scores
+            
+            # Detect power anomalies
+            power_anomalies, power_scores = detect_power_anomalies(df)
+            st.session_state.power_anomalies = power_anomalies
+            st.session_state.power_anomaly_scores = power_scores
+            
             # Print debug info
             print(f"Vibration forecast available: {vibration_forecast is not None}")
             if vibration_forecast is not None:
@@ -849,6 +1080,11 @@ def update_dashboard():
             print(f"Pressure forecast available: {pressure_forecast is not None}")
             if pressure_forecast is not None:
                 print(f"Forecast shape: {pressure_forecast.shape if hasattr(pressure_forecast, 'shape') else 'Not an array'}")
+            print(f"Vibration anomalies detected: {vibration_anomalies is not None and sum(vibration_anomalies) > 0}")
+            if scores is not None and vibration_anomalies is not None and sum(vibration_anomalies) > 0:
+                anomaly_indices = np.where(vibration_anomalies)[0]
+                anomaly_point_scores = scores[anomaly_indices]
+                print(f"Anomaly scores range: {anomaly_point_scores.min():.4f} to {anomaly_point_scores.max():.4f}")
 
             # Keep temperature chart updated first
             current_temp = df['temperature'].iloc[-1]
@@ -863,24 +1099,30 @@ def update_dashboard():
 
             # Update line charts
             st.session_state['vib_chart'].plotly_chart(
-                create_line_chart(df, 'vibration', 'Vibration', forecast_data=vibration_forecast),
+                create_line_chart(df, 'vibration', 'Vibration', forecast_data=vibration_forecast, anomalies=vibration_anomalies, anomaly_scores=scores),
                 use_container_width=True
             )
             st.session_state['press_chart'].plotly_chart(
-                create_line_chart(df, 'pressure', 'Pressure', forecast_data=pressure_forecast),
+                create_line_chart(df, 'pressure', 'Pressure', forecast_data=pressure_forecast, anomalies=pressure_anomalies, anomaly_scores=pressure_scores),
                 use_container_width=True
             )
             st.session_state['power_chart'].plotly_chart(
-                create_line_chart(df, 'power', 'Power Consumption', forecast_data=power_forecast),
+                create_line_chart(df, 'power', 'Power Consumption', forecast_data=power_forecast, anomalies=power_anomalies, anomaly_scores=power_scores),
                 use_container_width=True
             )
 
             # Compute metrics
             energy_consumption = (df['power'] * (1/3600)).sum()
             failure_probability = probability * 100 if probability is not None else 0.0
+            
+            # Count anomalies
+            vibration_anomaly_count = sum(vibration_anomalies) if vibration_anomalies is not None else 0
+            pressure_anomaly_count = sum(pressure_anomalies) if pressure_anomalies is not None else 0 
+            power_anomaly_count = sum(power_anomalies) if power_anomalies is not None else 0
+            total_anomaly_count = vibration_anomaly_count + pressure_anomaly_count + power_anomaly_count
 
             # If we have a predicted failure, log it
-            if prediction == 1:
+            if prediction == 1 or failure_probability > 80:  # Log high probability even if not classified as failure
                 new_failure = {
                     "Timestamp": df['timestamp'].iloc[-1].strftime("%Y-%m-%d %H:%M:%S"),
                     "Failure Probability": f"{failure_probability:.1f}%"
@@ -889,106 +1131,91 @@ def update_dashboard():
                 st.session_state.failure_log = pd.concat([st.session_state.failure_log, new_entry], ignore_index=True)
                 # Keep only the last 5
                 st.session_state.failure_log = st.session_state.failure_log.tail(5)
-
-            # Build HTML for the recent failure log
-            if st.session_state.failure_log.empty:
-                log_html = "<p>No failure events logged yet.</p>"
-            else:
-                log_html = "<ol style='list-style-position: inside; margin: 0; padding-left: 20px; font-size: 0.9rem;'>"
-                # reverse order so the most recent is on top
-                for _, row in st.session_state.failure_log.iloc[::-1].iterrows():
-                    log_html += (
-                        f"<li style='margin-bottom: 5px; background-color: #f5f5f5; "
-                        "padding: 5px; border-radius: 5px;'>"
-                        f"<strong>{row['Timestamp']}</strong> - "
-                        f"<span style='color: #d32f2f;'>{row['Failure Probability']}</span>"
-                        "</li>"
-                    )
-                log_html += "</ol>"
-
-            # Prediction
-            if prediction == 1:
-                status_bg = "#ffcccc"  # Red-ish
-                status_color = "red"
-                status_text = (
-                    f"⚠️ <strong style='color: red;'>High Risk of Failure Detected!</strong><br/>"
-                    "Recommended action: Schedule immediate maintenance check</small>"
-                )
-            else:
-                status_bg = "#ccffcc"  # Green-ish
-                status_color = "green"
-                status_text = (
-                    f"✅ System Operating Normally<br/>"
-                )
-
-            # Now build the two-column layout:
-            #   LEFT COLUMN (50% width) => top row: Failure Risk & Total Energy side-by-side, bottom row: System Status
-            #   RIGHT COLUMN (50% width) => the Failure Log
-            box_layout = f"""
-            <div style="display: flex; gap: 1rem; align-items: stretch; margin-top: 1rem;">
-
-            <!-- LEFT COLUMN -->
-            <div style="width: 50%; display: flex; flex-direction: column; gap: 1rem;">
-                <!-- Top row: Failure Risk + Total Energy -->
-                <div style="display: flex; gap: 1rem;">
-                <!-- Failure Risk Box -->
-                <div style="
-                    flex: 1; 
-                    border: 1px solid #EEE; 
-                    border-radius: 8px; 
-                    padding: 10px; 
-                    text-align: center;">
-                    <strong>⚠️ Failure Risk</strong><br/>
-                    <span style="font-size: 1.2em; font-weight: bold;">{failure_probability:.1f}%</span>
-                </div>
-                <!-- Total Energy Box -->
-                <div style="
-                    flex: 1; 
-                    border: 1px solid #EEE; 
-                    border-radius: 8px; 
-                    padding: 10px; 
-                    text-align: center;">
-                    <strong>⚡ Total Energy</strong><br/>
-                    <span style="font-size: 1.2em; font-weight: bold;">{energy_consumption:.1f} Wh</span>
-                </div>
-                </div>
-                <!-- Bottom row: System Status (full width of left column) -->
-                <div style="
-                border: 1px solid #EEE; 
-                border-radius: 8px; 
-                padding: 10px; 
-                background-color: {status_bg};">
-                <strong style="color: {status_color};">{status_text}</strong>
-                </div>
-            </div>
-
-            <!-- RIGHT COLUMN: Failure Log -->
-            <div style="
-                width: 50%; 
-                border: 1px solid #EEE; 
-                border-radius: 8px; 
-                padding: 10px;
-                text-align: center;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: flex-start;
-            ">
-                <strong style="font-size: 1.1em; font-weight: bold; margin-bottom: 0.5em; display: block;">
-                    📝 Recent Failure Log
-                </strong>
-                <div style="width: 100%; text-align: left;">
-                    {log_html}
-                </div>
-            </div>
-            </div>
-            """
-            # Finally, display the HTML in the metrics container
+                
+            # Display the metrics using Streamlit's native components
             with st.session_state['metrics'].container():
-                st.markdown(box_layout, unsafe_allow_html=True)
+                # Use a flat layout with no nested columns
+                col1, col2 = st.columns(2)
+                
+                # Left column - Metrics and Status
+                with col1:
+                    # Display metrics as a single element
+                    metrics_html = f"""
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 15px;">
+                        <div style="text-align: center; padding: 10px; background-color: #f8f9fa; border-radius: 5px; width: 48%;">
+                            <div style="font-weight: bold; color: #6c757d;">⚠️ Failure Risk</div>
+                            <div style="font-size: 1.5rem; font-weight: bold;">{failure_probability:.1f}%</div>
+                        </div>
+                        <div style="text-align: center; padding: 10px; background-color: #f8f9fa; border-radius: 5px; width: 48%;">
+                            <div style="font-weight: bold; color: #6c757d;">⚡ Total Energy</div>
+                            <div style="font-size: 1.5rem; font-weight: bold;">{energy_consumption:.1f} Wh</div>
+                        </div>
+                    </div>
+                    """
+                    st.markdown(metrics_html, unsafe_allow_html=True)
+                    
+                    # Anomaly Detection Section (full width)
+                    st.markdown("### 🔍 Anomaly Detection")
+                    
+                    # Display anomaly counts with HTML
+                    anomaly_html = f"""
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                        <div style="text-align: center; flex: 1;">
+                            <span style="color: {"red" if vibration_anomaly_count > 0 else "gray"}; font-weight: bold; font-size: 1.2rem;">
+                                🔴 {vibration_anomaly_count}
+                            </span><br>
+                            <span style="font-size: 0.9rem;">Vibration</span>
+                        </div>
+                        <div style="text-align: center; flex: 1;">
+                            <span style="color: {"darkblue" if pressure_anomaly_count > 0 else "gray"}; font-weight: bold; font-size: 1.2rem;">
+                                🔵 {pressure_anomaly_count}
+                            </span><br>
+                            <span style="font-size: 0.9rem;">Pressure</span>
+                        </div>
+                        <div style="text-align: center; flex: 1;">
+                            <span style="color: {"darkviolet" if power_anomaly_count > 0 else "gray"}; font-weight: bold; font-size: 1.2rem;">
+                                🟣 {power_anomaly_count}
+                            </span><br>
+                            <span style="font-size: 0.9rem;">Power</span>
+                        </div>
+                    </div>
+                    """
+                    st.markdown(anomaly_html, unsafe_allow_html=True)
+                    
+                    # System Status
+                    if prediction == 1:
+                        st.error("⚠️ **High Risk of Failure Detected!** Recommended action: Schedule immediate maintenance check")
+                    else:
+                        st.success("✅ **System Operating Normally**")
+                
+                # Right column - Failure Log
+                with col2:
+                    # Recent Failure Log
+                    st.markdown("### 📝 Recent Failure Log")
+                    if st.session_state.failure_log.empty:
+                        st.write("No failure events logged yet.")
+                    else:
+                        # Create a more attractive display for the failure log
+                        styled_log = st.session_state.failure_log.copy()
+                        # Make sure we only have the expected columns
+                        if "Timestamp" in styled_log.columns and "Failure Probability" in styled_log.columns:
+                            # Convert to the desired format
+                            formatted_log = styled_log[["Timestamp", "Failure Probability"]]
+                            # Display the failure log as a table
+                            st.dataframe(
+                                formatted_log.iloc[::-1],  # Reverse order, newest on top
+                                hide_index=True,
+                                use_container_width=True
+                            )
+                        else:
+                            # Fallback if columns are missing
+                            st.write("Failure log format is inconsistent. Please check the data structure.")
                 
     except Exception as e:
         print(f"Error in update_dashboard: {e}")
+        import traceback
+        traceback.print_exc()
+
 # Main loop
 if __name__ == "__main__":
     while True:
