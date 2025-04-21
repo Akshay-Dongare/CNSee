@@ -22,7 +22,7 @@ pip install -r requirements.txt
 
 ## 6. Run CNSee.py
 ```
-python CNSee.py <BROKER_IP>
+streamlist run CNSee.py <BROKER_IP>
 ```
 
 ## 7. Run Data Streamer
