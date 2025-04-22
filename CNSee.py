@@ -985,6 +985,7 @@ def predict_pressure(data):
 
 
 def update_dashboard():
+    global power_df
     try:
         # Process new data from the queue
         data_updated = False
@@ -999,6 +1000,8 @@ def update_dashboard():
                 'power': d['power'],
                 'failure': d['failure']
             }])
+            new_power = pd.DataFrame([{'power': d['power']}])
+            power_df = pd.concat([power_df, new_power], ignore_index=True)
             st.session_state.data = pd.concat([st.session_state.data, new], ignore_index=True)
             data_updated = True
 
@@ -1087,10 +1090,10 @@ def update_dashboard():
                 use_container_width=True
             )
 
-            # Compute metrics
-            energy_consumption = (df['power'] * (1/3600)).sum()
-            failure_probability = probability * 100 if probability is not None else 0.0
-            
+            # Calculate metrics
+            energy_consumption = (power_df['power'] * (1/3600)).sum()  # Convert to Wh
+            failure_probability = probability * 100 if probability is not None else df['failure'].mean() * 100
+
             # Count anomalies
             vibration_anomaly_count = sum(vibration_anomalies) if vibration_anomalies is not None else 0
             pressure_anomaly_count = sum(pressure_anomalies) if pressure_anomalies is not None else 0 
