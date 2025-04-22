@@ -17,7 +17,7 @@ mosquitto
 
 ## 3. Run data_streamer.py
 ```
-python3 data_streamer.py <BROKER_IP_ADDRESS> <CSV_FILE_PATH>
+python3 data_streamer.py <BROKER_IP_ADDRESS> data/Predictive_Maintenance_Dataset_test.csv
 ```
 
 ## 4. Run data_receiver.py
